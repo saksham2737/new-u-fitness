@@ -2,8 +2,16 @@
   "name": "new-u-fitness-membership",
   "version": "1.0.0",
   "private": true,
-  "description": "NEW U FITNESS annual membership booking website with Razorpay checkout",
+  "description": "NEW U FITNESS annual membership website with manual UPI payment and email notifications",
   "main": "server.js",
-  "scripts": { "start": "node server.js", "dev": "node server.js" },
-  "dependencies": { "dotenv": "^16.4.7", "express": "^4.21.2", "razorpay": "^2.9.6" }
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "nodemailer": "^6.10.1",
+    "qrcode": "^1.5.4"
+  }
 }
