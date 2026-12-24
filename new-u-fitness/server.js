@@ -1,6 +1,6 @@
 const express = require('express');
-const Razorpay = require('razorpay');
-const crypto = require('crypto');
+const nodemailer = require('nodemailer');
+const QRCode = require('qrcode');
 const path = require('path');
 require('dotenv').config();
 
@@ -8,44 +8,82 @@ const app = express();
 app.use(express.json({ limit: '20kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-const required = ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET'];
-const missing = required.filter((key) => !process.env[key]);
-let razorpay;
-if (missing.length === 0) {
-  razorpay = new Razorpay({ key_id: process.env.RAZORPAY_KEY_ID, key_secret: process.env.RAZORPAY_KEY_SECRET });
-}
-const AMOUNT_PAISE = 1000000; // ₹10,000
+const AMOUNT_RUPEES = 10000;
+const UPI_ID = '7549224775@ybl';
+const NOTIFICATION_EMAIL = 'jhasaksham97@gmail.com';
 
-app.post('/api/create-order', async (req, res) => {
+function makeTransporter() {
+  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = process.env;
+  if (!SMTP_HOST || !SMTP_PORT || !SMTP_USER || !SMTP_PASS) return null;
+  return nodemailer.createTransport({
+    host: SMTP_HOST,
+    port: Number(SMTP_PORT),
+    secure: Number(SMTP_PORT) === 465,
+    auth: { user: SMTP_USER, pass: SMTP_PASS }
+  });
+}
+
+app.get('/api/payment-qr', async (_req, res) => {
   try {
-    if (!razorpay) return res.status(503).json({ error: 'Razorpay is not configured. Add your API keys to the server environment.' });
-    const { name, email, phone } = req.body || {};
-    if (typeof name !== 'string' || name.trim().length < 2 || name.length > 100) return res.status(400).json({ error: 'Enter a valid full name.' });
-    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 150) return res.status(400).json({ error: 'Enter a valid email address.' });
-    if (typeof phone !== 'string' || !/^[0-9+() -]{8,18}$/.test(phone)) return res.status(400).json({ error: 'Enter a valid mobile number.' });
-    const order = await razorpay.orders.create({ amount: AMOUNT_PAISE, currency: 'INR', receipt: `nufit_${Date.now()}`, notes: { customer_name: name.trim(), customer_email: email.trim(), customer_phone: phone.trim(), membership: 'Annual - 12 months' } });
-    res.json({ keyId: process.env.RAZORPAY_KEY_ID, orderId: order.id, amount: order.amount, currency: order.currency });
+    const upiLink = new URL('upi://pay');
+    upiLink.searchParams.set('pa', UPI_ID);
+    upiLink.searchParams.set('pn', 'NEW U FITNESS');
+    upiLink.searchParams.set('am', String(AMOUNT_RUPEES));
+    upiLink.searchParams.set('cu', 'INR');
+    upiLink.searchParams.set('tn', 'NEW U FITNESS Annual Membership');
+    const qr = await QRCode.toBuffer(upiLink.toString(), { type: 'png', width: 420, margin: 2 });
+    res.type('png').set('Cache-Control', 'public, max-age=3600').send(qr);
   } catch (error) {
-    console.error('Order creation failed:', error.message);
-    res.status(500).json({ error: 'Unable to create payment order. Please try again.' });
+    console.error('QR generation failed:', error.message);
+    res.status(500).json({ error: 'Unable to generate the payment QR code.' });
   }
 });
 
-app.post('/api/verify-payment', (req, res) => {
+app.post('/api/submit-booking', async (req, res) => {
   try {
-    if (!process.env.RAZORPAY_KEY_SECRET) return res.status(503).json({ error: 'Payment verification is not configured.' });
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
-    if (![razorpay_order_id, razorpay_payment_id, razorpay_signature].every((v) => typeof v === 'string' && v.length > 0)) return res.status(400).json({ error: 'Payment details are incomplete.' });
-    const expected = crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET).update(`${razorpay_order_id}|${razorpay_payment_id}`).digest('hex');
-    const a = Buffer.from(expected, 'hex');
-    const b = Buffer.from(razorpay_signature, 'hex');
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.status(400).json({ error: 'Payment signature could not be verified. Contact the gym before retrying.' });
-    res.json({ verified: true, paymentId: razorpay_payment_id, message: 'Payment signature verified.' });
+    const transporter = makeTransporter();
+    if (!transporter) {
+      return res.status(503).json({ error: 'Booking email is not configured yet. Please contact the gym before submitting payment details.' });
+    }
+
+    const { name, email, phone, transactionId } = req.body || {};
+    if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 100) return res.status(400).json({ error: 'Enter a valid full name.' });
+    if (typeof email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 150) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (typeof phone !== 'string' || !/^[0-9+() -]{8,18}$/.test(phone)) return res.status(400).json({ error: 'Enter a valid mobile number.' });
+    if (typeof transactionId !== 'string' || transactionId.trim().length < 6 || transactionId.trim().length > 100) return res.status(400).json({ error: 'Enter a valid UPI transaction/reference ID.' });
+
+    const clean = {
+      name: name.trim(), email: email.trim(), phone: phone.trim(),
+      transactionId: transactionId.trim()
+    };
+    const submittedAt = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+    const text = [
+      'NEW U FITNESS — New annual membership booking',
+      '',
+      'Status: PENDING MANUAL PAYMENT VERIFICATION',
+      'Membership: Annual (12 months)',
+      'Amount: INR 10,000',
+      'Customer name: ' + clean.name,
+      'Customer email: ' + clean.email,
+      'Customer phone: ' + clean.phone,
+      'UPI transaction/reference ID: ' + clean.transactionId,
+      'Submitted at: ' + submittedAt,
+      '',
+      'Verify the payment in the UPI/bank account before confirming membership.'
+    ].join('\\n');
+    await transporter.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to: NOTIFICATION_EMAIL,
+      replyTo: clean.email,
+      subject: 'NEW U FITNESS — Membership payment verification required',
+      text
+    });
+    res.json({ submitted: true, status: 'pending_manual_verification' });
   } catch (error) {
-    console.error('Payment verification failed:', error.message);
-    res.status(500).json({ error: 'Could not verify payment. Please contact the gym.' });
+    console.error('Booking notification failed:', error.message);
+    res.status(500).json({ error: 'We could not email your booking. Do not submit again if money was deducted; contact the gym with your UPI receipt.' });
   }
 });
 
 const port = Number(process.env.PORT || 3000);
-app.listen(port, () => console.log(`NEW U FITNESS website running at http://localhost:${port}`));
+app.listen(port, () => console.log(`NEW U FITNESS website running on port ${port}`));
