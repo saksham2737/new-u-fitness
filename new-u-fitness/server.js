@@ -23,6 +23,8 @@ function makeTransporter() {
   });
 }
 
+app.get('/health', (_req, res) => res.status(200).send('OK'));
+
 app.get('/api/payment-qr', async (_req, res) => {
   try {
     const upiLink = new URL('upi://pay');
@@ -86,4 +88,4 @@ app.post('/api/submit-booking', async (req, res) => {
 });
 
 const port = Number(process.env.PORT || 3000);
-app.listen(port, () => console.log(`NEW U FITNESS website running on port ${port}`));
+app.listen(port, '0.0.0.0', () => console.log(`NEW U FITNESS website running on port ${port}`));
