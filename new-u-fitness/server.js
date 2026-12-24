@@ -6,7 +6,7 @@ require('dotenv').config();
 
 const app = express();
 app.use(express.json({ limit: '20kb' }));
-app.use(express.static(path.join(__dirname, 'public')));
+    ].join('\n');
 
 const AMOUNT_RUPEES = 10000;
 const UPI_ID = '7549224775@ybl';
@@ -50,7 +50,7 @@ app.post('/api/submit-booking', async (req, res) => {
 
     const { name, email, phone, transactionId } = req.body || {};
     if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 100) return res.status(400).json({ error: 'Enter a valid full name.' });
-    if (typeof email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 150) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 150) return res.status(400).json({ error: 'Enter a valid email address.' });
     if (typeof phone !== 'string' || !/^[0-9+() -]{8,18}$/.test(phone)) return res.status(400).json({ error: 'Enter a valid mobile number.' });
     if (typeof transactionId !== 'string' || transactionId.trim().length < 6 || transactionId.trim().length > 100) return res.status(400).json({ error: 'Enter a valid UPI transaction/reference ID.' });
 
