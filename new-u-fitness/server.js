@@ -6,7 +6,6 @@ require('dotenv').config();
 
 const app = express();
 app.use(express.json({ limit: '20kb' }));
-    ].join('\n');
 
 const AMOUNT_RUPEES = 10000;
 const UPI_ID = '7549224775@ybl';
