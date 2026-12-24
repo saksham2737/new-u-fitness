@@ -32,7 +32,7 @@ app.post('/api/submit-booking', async (req, res) => {
   try {
     const { name, email, phone, transactionId } = req.body || {};
     if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 100) return res.status(400).json({ error: 'Enter a valid full name.' });
-    if (typeof email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 150) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 150) return res.status(400).json({ error: 'Enter a valid email address.' });
     if (typeof phone !== 'string' || !/^[0-9+() -]{8,18}$/.test(phone)) return res.status(400).json({ error: 'Enter a valid mobile number.' });
     if (typeof transactionId !== 'string' || transactionId.trim().length < 6 || transactionId.trim().length > 100) return res.status(400).json({ error: 'Enter a valid UPI transaction/reference ID.' });
 
@@ -62,7 +62,7 @@ app.post('/api/submit-booking', async (req, res) => {
       'Submitted at: ' + submittedAt,
       '',
       'Verify the payment in the UPI/bank account before confirming membership.'
-    ].join('\\n');
+    ].join('\n');
 
     const resendResponse = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -94,4 +94,4 @@ app.post('/api/submit-booking', async (req, res) => {
 });
 
 const port = Number(process.env.PORT || 3000);
-app.listen(port, '0.0.0.0', () => console.log(`NEW U FITNESS website running on port ${port}`));
+app.listen(port, '0.0.0.0', () => console.log('NEW U FITNESS website running on port ' + port));
