@@ -71,7 +71,7 @@ app.post('/api/submit-booking', async (req, res) => {
       'Submitted at: ' + submittedAt,
       '',
       'Verify the payment in the UPI/bank account before confirming membership.'
-    ].join('\\n');
+    ].join('\n');
     await transporter.sendMail({
       from: process.env.SMTP_FROM || process.env.SMTP_USER,
       to: NOTIFICATION_EMAIL,
