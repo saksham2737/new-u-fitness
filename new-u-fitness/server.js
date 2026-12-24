@@ -1,5 +1,4 @@
 const express = require('express');
-const nodemailer = require('nodemailer');
 const QRCode = require('qrcode');
 const path = require('path');
 require('dotenv').config();
@@ -10,18 +9,6 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const AMOUNT_RUPEES = 10000;
 const UPI_ID = '7549224775@ybl';
-const NOTIFICATION_EMAIL = 'jhasaksham97@gmail.com';
-
-function makeTransporter() {
-  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = process.env;
-  if (!SMTP_HOST || !SMTP_PORT || !SMTP_USER || !SMTP_PASS) return null;
-  return nodemailer.createTransport({
-    host: SMTP_HOST,
-    port: Number(SMTP_PORT),
-    secure: Number(SMTP_PORT) === 465,
-    auth: { user: SMTP_USER, pass: SMTP_PASS }
-  });
-}
 
 app.get('/health', (_req, res) => res.status(200).send('OK'));
 
@@ -43,16 +30,19 @@ app.get('/api/payment-qr', async (_req, res) => {
 
 app.post('/api/submit-booking', async (req, res) => {
   try {
-    const transporter = makeTransporter();
-    if (!transporter) {
-      return res.status(503).json({ error: 'Booking email is not configured yet. Please contact the gym before submitting payment details.' });
-    }
-
     const { name, email, phone, transactionId } = req.body || {};
     if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 100) return res.status(400).json({ error: 'Enter a valid full name.' });
-    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 150) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (typeof email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 150) return res.status(400).json({ error: 'Enter a valid email address.' });
     if (typeof phone !== 'string' || !/^[0-9+() -]{8,18}$/.test(phone)) return res.status(400).json({ error: 'Enter a valid mobile number.' });
     if (typeof transactionId !== 'string' || transactionId.trim().length < 6 || transactionId.trim().length > 100) return res.status(400).json({ error: 'Enter a valid UPI transaction/reference ID.' });
+
+    const apiKey = process.env.RESEND_API_KEY;
+    const ownerEmail = process.env.OWNER_EMAIL;
+    const fromEmail = process.env.EMAIL_FROM;
+    if (!apiKey || !ownerEmail || !fromEmail) {
+      console.error('Resend email configuration is incomplete. Check RESEND_API_KEY, OWNER_EMAIL, and EMAIL_FROM.');
+      return res.status(503).json({ error: 'Booking email is not configured yet. Please contact the gym before submitting payment details.' });
+    }
 
     const clean = {
       name: name.trim(), email: email.trim(), phone: phone.trim(),
@@ -72,14 +62,30 @@ app.post('/api/submit-booking', async (req, res) => {
       'Submitted at: ' + submittedAt,
       '',
       'Verify the payment in the UPI/bank account before confirming membership.'
-    ].join('\n');
-    await transporter.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: NOTIFICATION_EMAIL,
-      replyTo: clean.email,
-      subject: 'NEW U FITNESS — Membership payment verification required',
-      text
+    ].join('\\n');
+
+    const resendResponse = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + apiKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [ownerEmail],
+        reply_to: clean.email,
+        subject: 'NEW U FITNESS — Membership payment verification required',
+        text
+      })
     });
+
+    const resendResult = await resendResponse.json().catch(() => ({}));
+    if (!resendResponse.ok) {
+      console.error('Resend API rejected booking notification:', resendResponse.status, JSON.stringify(resendResult));
+      return res.status(502).json({ error: 'We could not send the booking notification. Please contact the gym with your UPI receipt.' });
+    }
+
+    console.log('Booking notification accepted by Resend. Email ID:', resendResult.id || 'not returned');
     res.json({ submitted: true, status: 'pending_manual_verification' });
   } catch (error) {
     console.error('Booking notification failed:', error.message);
